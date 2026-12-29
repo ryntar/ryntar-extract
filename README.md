@@ -10,7 +10,7 @@ files are not trusted: what is unpacked, how deep it lies and how much text come
 | docx, xlsx, pptx (and docm, xlsm, pptm) | works |
 | HTML, plain text (the encoding is found out) | works |
 | PDF, by [hayro](https://github.com/LaurenzV/hayro) | works |
-| odt, ods, odp, rtf, epub | planned |
+| odt, ods, odp, epub, rtf | works |
 | HTTP server that answers as Apache Tika Server does | planned |
 
 Not planned for the first version: text in pictures (OCR), old doc, xls and ppt, mail, archives.

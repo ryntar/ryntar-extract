@@ -201,7 +201,7 @@ fn number(v: Option<&str>) -> Option<u32> {
     v?.trim().parse().ok()
 }
 
-fn counted(n: u32, format: &str) -> String {
+pub fn counted(n: u32, format: &str) -> String {
     let letters = |a: u8| {
         let i = n.checked_sub(1)?;
         let times = (i / 26 + 1) as usize;

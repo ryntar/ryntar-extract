@@ -7,6 +7,13 @@ pub const XLSM: &str = "application/vnd.ms-excel.sheet.macroenabled.12";
 pub const PPTX: &str = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 pub const PPTM: &str = "application/vnd.ms-powerpoint.presentation.macroenabled.12";
 pub const ENCRYPTED_OOXML: &str = "application/x-tika-ooxml-protected";
+pub const ODT: &str = "application/vnd.oasis.opendocument.text";
+pub const ODS: &str = "application/vnd.oasis.opendocument.spreadsheet";
+pub const ODP: &str = "application/vnd.oasis.opendocument.presentation";
+/// The compound files of old Office.
+pub const OFFICE: &str = "application/x-tika-msoffice";
+pub const RTF: &str = "application/rtf";
+pub const EPUB: &str = "application/epub+zip";
 pub const PDF: &str = "application/pdf";
 pub const HTML: &str = "text/html";
 pub const XHTML: &str = "application/xhtml+xml";
@@ -18,7 +25,7 @@ pub fn detect(file: &[u8], name: Option<&str>) -> &'static str {
     match () {
         _ if file.is_empty() => "application/octet-stream",
         _ if head.windows(5).any(|w| w == b"%PDF-") => PDF,
-        _ if starts(b"{\\rtf") => "application/rtf",
+        _ if starts(b"{\\rtf") => RTF,
         _ if starts(b"PK\x03\x04") || starts(b"PK\x05\x06") => package(file),
         _ if starts(&[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]) => compound(file),
         _ if starts(b"\x89PNG\r\n\x1a\n") => "image/png",
@@ -46,10 +53,11 @@ fn package(file: &[u8]) -> &'static str {
     };
     if let Ok(Some(t)) = pack.part("mimetype") {
         return match String::from_utf8_lossy(&t).trim() {
-            "application/epub+zip" => "application/epub+zip",
-            "application/vnd.oasis.opendocument.text" => "application/vnd.oasis.opendocument.text",
-            "application/vnd.oasis.opendocument.spreadsheet" => "application/vnd.oasis.opendocument.spreadsheet",
-            "application/vnd.oasis.opendocument.presentation" => "application/vnd.oasis.opendocument.presentation",
+            EPUB => EPUB,
+            // (a template is read as what is made of it)
+            t if t.starts_with(ODT) => ODT,
+            t if t.starts_with(ODS) => ODS,
+            t if t.starts_with(ODP) => ODP,
             _ => "application/zip",
         };
     }
@@ -82,7 +90,7 @@ fn compound(file: &[u8]) -> &'static str {
     let wide: Vec<u8> = "EncryptedPackage".encode_utf16().flat_map(u16::to_le_bytes).collect();
     match file.windows(wide.len()).step_by(1).any(|w| w == wide) {
         true => ENCRYPTED_OOXML,
-        false => "application/x-tika-msoffice",
+        false => OFFICE,
     }
 }
 

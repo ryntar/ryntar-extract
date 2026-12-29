@@ -11,16 +11,20 @@
 
 mod detect;
 mod docx;
+mod epub;
 mod html;
 mod inner;
 mod numbering;
 mod numfmt;
+mod odf;
+mod ole;
 mod ooxml;
 mod out;
 mod pack;
 mod pdf;
 mod pdfsize;
 mod pptx;
+mod rtf;
 mod text;
 mod xlsx;
 mod xml;
@@ -146,6 +150,11 @@ fn read(file: &[u8], name: Option<&str>, cx: &Cx, out: &mut out::Out) -> Result<
         detect::DOCX | detect::DOCM => docx::read(file, cx, out)?,
         detect::XLSX | detect::XLSM => xlsx::read(file, cx, out)?,
         detect::PPTX | detect::PPTM => pptx::read(file, cx, out)?,
+        detect::ODT | detect::ODP => odf::read(file, false, cx, out)?,
+        detect::ODS => odf::read(file, true, cx, out)?,
+        detect::RTF => rtf::read(file, cx, out)?,
+        detect::OFFICE => ole::read(file, cx, out)?,
+        detect::EPUB => epub::read(file, cx, out)?,
         detect::PDF => pdf::read(file, cx, out)?,
         detect::HTML | detect::XHTML => html::read(file, cx, out)?,
         detect::ENCRYPTED_OOXML => return Err(Error::Encrypted),

@@ -37,7 +37,7 @@ pub fn relations(pack: &Pack, of: &str, limits: &Limits) -> Result<Vec<Relation>
 }
 
 /// A place as seen from a directory of the package.
-fn place(dir: &str, target: &str) -> String {
+pub fn place(dir: &str, target: &str) -> String {
     let target = target.split('#').next().unwrap_or("");
     let mut at: Vec<&str> = match target.starts_with('/') {
         true => Vec::new(),
