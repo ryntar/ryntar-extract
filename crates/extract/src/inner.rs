@@ -20,24 +20,26 @@ pub fn read(pack: &Pack, all: &[Relation], cx: &Cx, seen: &mut Vec<String>, out:
         out.push("\n");
         out.push(name);
         out.push("\n");
-        if cx.inner == 0 || !matches!(r.kind.as_str(), "package" | "oleObject" | "aFChunk") {
+        if !matches!(r.kind.as_str(), "package" | "oleObject" | "aFChunk") {
             continue;
         }
         let Some(file) = pack.part(part)? else { continue };
-        match crate::read(
-            &file,
-            Some(name),
-            &Cx {
-                inner: cx.inner - 1,
-                ..*cx
-            },
-            out,
-        ) {
-            Ok(_) => out.push("\n"),
-            // (one that asks for too much ends the whole; one that is not read leaves its name)
-            Err(e @ Error::Limit(_)) => return Err(e),
-            Err(_) => {}
-        }
+        text(&file, name, cx, out)?;
+    }
+    Ok(())
+}
+
+/// The text of a file that lies within the one that is read.
+pub fn text(file: &[u8], name: &str, cx: &Cx, out: &mut Out) -> Result<()> {
+    if cx.inner == 0 {
+        return Ok(());
+    }
+    let inner = cx.inner - 1;
+    match crate::read(file, Some(name), &Cx { inner, ..*cx }, out) {
+        Ok(_) => out.push("\n"),
+        // (one that asks for too much ends the whole; one that is not read leaves its name)
+        Err(e @ Error::Limit(_)) => return Err(e),
+        Err(_) => {}
     }
     Ok(())
 }

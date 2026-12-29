@@ -7,6 +7,7 @@ pub const XLSM: &str = "application/vnd.ms-excel.sheet.macroenabled.12";
 pub const PPTX: &str = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 pub const PPTM: &str = "application/vnd.ms-powerpoint.presentation.macroenabled.12";
 pub const ENCRYPTED_OOXML: &str = "application/x-tika-ooxml-protected";
+pub const PDF: &str = "application/pdf";
 pub const HTML: &str = "text/html";
 pub const XHTML: &str = "application/xhtml+xml";
 
@@ -16,7 +17,7 @@ pub fn detect(file: &[u8], name: Option<&str>) -> &'static str {
     let head = &file[..file.len().min(1024)];
     match () {
         _ if file.is_empty() => "application/octet-stream",
-        _ if head.windows(5).any(|w| w == b"%PDF-") => "application/pdf",
+        _ if head.windows(5).any(|w| w == b"%PDF-") => PDF,
         _ if starts(b"{\\rtf") => "application/rtf",
         _ if starts(b"PK\x03\x04") || starts(b"PK\x05\x06") => package(file),
         _ if starts(&[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]) => compound(file),

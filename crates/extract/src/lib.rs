@@ -18,6 +18,8 @@ mod numfmt;
 mod ooxml;
 mod out;
 mod pack;
+mod pdf;
+mod pdfsize;
 mod pptx;
 mod text;
 mod xlsx;
@@ -57,6 +59,8 @@ pub struct Limits {
     pub parts: usize,
     /// How deep files lie in each other: 0 reads none of those within the file.
     pub inner: usize,
+    /// How long the pages of a PDF may take.
+    pub time: std::time::Duration,
 }
 
 impl Default for Limits {
@@ -67,6 +71,7 @@ impl Default for Limits {
             text: 64 << 20,
             parts: 10_000,
             inner: 10,
+            time: std::time::Duration::from_secs(60),
         }
     }
 }
@@ -141,6 +146,7 @@ fn read(file: &[u8], name: Option<&str>, cx: &Cx, out: &mut out::Out) -> Result<
         detect::DOCX | detect::DOCM => docx::read(file, cx, out)?,
         detect::XLSX | detect::XLSM => xlsx::read(file, cx, out)?,
         detect::PPTX | detect::PPTM => pptx::read(file, cx, out)?,
+        detect::PDF => pdf::read(file, cx, out)?,
         detect::HTML | detect::XHTML => html::read(file, cx, out)?,
         detect::ENCRYPTED_OOXML => return Err(Error::Encrypted),
         t if t.starts_with("text/") => text::read(file, cx, out)?,
