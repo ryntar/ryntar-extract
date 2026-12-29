@@ -158,6 +158,8 @@ fn read(file: &[u8], name: Option<&str>, cx: &Cx, out: &mut out::Out) -> Result<
         detect::PDF => pdf::read(file, cx, out)?,
         detect::HTML | detect::XHTML => html::read(file, cx, out)?,
         detect::ENCRYPTED_OOXML => return Err(Error::Encrypted),
+        detect::XML => xml::read(file, cx, out)?,
+        detect::JSON => text::read(file, cx, out)?,
         t if t.starts_with("text/") => text::read(file, cx, out)?,
         t => return Err(Error::Unsupported(t)),
     };

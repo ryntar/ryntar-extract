@@ -1,6 +1,6 @@
 # ryntar-extract
 
-Text and metadata out of files: a Rust library and a command. Made for search engines that index what people send them, so
+Text and metadata out of files: a Rust library, a command and an HTTP server. Made for search engines that index what people send them, so
 files are not trusted: what is unpacked, how deep it lies and how much text comes out all have limits.
 
 **Early work, version 0.1 is not released yet.**
@@ -8,10 +8,9 @@ files are not trusted: what is unpacked, how deep it lies and how much text come
 | Format | State |
 |---|---|
 | docx, xlsx, pptx (and docm, xlsm, pptm) | works |
-| HTML, plain text (the encoding is found out) | works |
+| HTML, XML, JSON, CSV, plain text (the encoding is found out) | works |
 | PDF, by [hayro](https://github.com/LaurenzV/hayro) | works |
 | odt, ods, odp, epub, rtf | works |
-| HTTP server that answers as Apache Tika Server does | planned |
 
 Not planned for the first version: text in pictures (OCR), old doc, xls and ppt, mail, archives.
 
@@ -22,6 +21,26 @@ cargo install --git https://github.com/ryntar/ryntar-extract ryntar-extract-cli
 ryntar-extract report.docx
 ryntar-extract --meta report.docx
 ```
+
+## Server
+
+```
+ryntar-extract serve --listen 127.0.0.1:9998
+curl -T report.docx -H 'Accept: text/plain' http://127.0.0.1:9998/tika
+```
+
+It has the addresses of Apache Tika Server 3, so that a client of that one can ask this one: `PUT /tika` (XML, HTML, text or JSON by
+`Accept`), `/tika/text`, `/meta`, `/meta/FIELD`, `/rmeta`, `/rmeta/text`, `/detect/stream`, `/language/stream`, and forms by
+`POST /tika/form`, `/meta/form`, `/rmeta/form`. The header `writeLimit` is kept to.
+
+What is different: `/rmeta` gives one entry for a file, with the text of the files within it; the metadata are title, author,
+keywords, description, dates, type and size, no more; there is no `/unpack` and no `/translate`.
+
+Every file is read by a process of its own, which has a limit of memory (`--memory`, on Linux) and time (`--time`). A file that
+breaks it is answered with 422, and the server goes on. Whoever can reach the server can use it: there is no password, so by
+default it listens on this machine only.
+
+The `Dockerfile` makes an image of 29 MB that listens on port 9998.
 
 ## Library
 

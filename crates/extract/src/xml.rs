@@ -1,7 +1,8 @@
 //! XML as a stream of elements and text. Nothing is expanded but the five entities of XML itself and characters by
 //! number, so that no document can grow by being read.
 
-use crate::{text, Error, Limits, Result};
+use crate::out::Out;
+use crate::{text, Cx, Document, Error, Limits, Result};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
 
@@ -30,6 +31,26 @@ impl Attrs {
             .find(|(k, _)| k != local && after_prefix(k) == local)
             .map(|(_, v)| v.as_str())
     }
+}
+
+/// XML of any kind: the text of each element on a line of its own.
+pub fn read(file: &[u8], cx: &Cx, out: &mut Out) -> Result<Document> {
+    let mut said = String::new();
+    walk(file, cx.limits, |n| {
+        match n {
+            Node::Text(t) => said.push_str(t),
+            Node::Open(..) | Node::Close(_) => {
+                let t = said.trim();
+                if !t.is_empty() {
+                    out.push(t);
+                    out.push("\n");
+                }
+                said.clear();
+            }
+        }
+        Ok(!out.is_full())
+    })?;
+    Ok(Document::default())
 }
 
 fn after_prefix(name: &str) -> &str {
@@ -152,6 +173,16 @@ mod tests {
     fn elements_entities_and_attributes() {
         let xml = r#"<?xml version="1.0"?><!DOCTYPE a [<!ENTITY e "xx">]><w:a w:v="1&amp;2">b&lt;&#x44F;&e;<c/></w:a>"#;
         assert_eq!(seen(xml, 9).unwrap(), "<a 1&2>b<я<c ></c></a>");
+    }
+
+    #[test]
+    fn a_file_of_any_kind() {
+        let xml = b"<?xml version='1.0'?><a>one <b c='no'>two</b>\n three&amp;</a>";
+        let d = crate::extract(xml, &Limits::default()).unwrap();
+        assert_eq!(
+            (d.text.as_str(), d.content_type.as_str()),
+            ("one\ntwo\nthree&\n", "application/xml")
+        );
     }
 
     #[test]

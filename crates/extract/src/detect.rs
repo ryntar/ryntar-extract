@@ -15,6 +15,8 @@ pub const OFFICE: &str = "application/x-tika-msoffice";
 pub const RTF: &str = "application/rtf";
 pub const EPUB: &str = "application/epub+zip";
 pub const PDF: &str = "application/pdf";
+pub const XML: &str = "application/xml";
+pub const JSON: &str = "application/json";
 pub const HTML: &str = "text/html";
 pub const XHTML: &str = "application/xhtml+xml";
 
@@ -118,11 +120,15 @@ fn words(file: &[u8], name: Option<&str>) -> &'static str {
     let marks = ["<html", "<head", "<body", "<title", "<!doctype html"];
     match () {
         _ if text.starts_with("<?xml") && root("<html") => XHTML,
-        _ if text.starts_with("<?xml") => "application/xml",
+        _ if text.starts_with("<?xml") => XML,
         _ if text.starts_with('<') && marks.iter().any(|m| root(m)) => HTML,
         _ if ends(&[".html", ".htm"]) => HTML,
         _ if ends(&[".xhtml"]) => XHTML,
         _ if marks[..3].iter().any(|m| root(m)) && text.contains("</") => HTML,
+        _ if ends(&[".csv"]) => "text/csv",
+        _ if ends(&[".tsv"]) => "text/tab-separated-values",
+        _ if ends(&[".md"]) => "text/x-web-markdown",
+        _ if ends(&[".json"]) => JSON,
         _ => "text/plain",
     }
 }
