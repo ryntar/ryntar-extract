@@ -1,0 +1,17 @@
+[package]
+name = "ryntar-extract-cli"
+description = "The command ryntar-extract: text and metadata out of files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "ryntar-extract"
+path = "src/main.rs"
+
+[dependencies]
+ryntar-extract = { path = "../extract", version = "0.1.0" }
+
+[lints]
+workspace = true

@@ -1,0 +1,21 @@
+[package]
+name = "ryntar-extract"
+description = "Text and metadata out of office, HTML and text files, with limits for files that are not trusted"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+chardetng = "1"
+encoding_rs = "0.8"
+html5ever = "0.40"
+quick-xml = "0.43"
+whatlang = "0.18"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+zip = { version = "9", default-features = false, features = ["deflate"] }
