@@ -263,8 +263,8 @@ fn form(root: &Dict, cx: &Cx, out: &mut Out) {
         let Some(name) = field.get::<Text>("T") else {
             continue;
         };
-        // (a group of fields)
-        if field.contains_key("Kids") && !field.contains_key("V") {
+        // (a group of fields, or a signature)
+        if field.contains_key("Kids") && !field.contains_key("V") || field.get::<Dict>("V").is_some() {
             continue;
         }
         // (the name for people, if there is one)

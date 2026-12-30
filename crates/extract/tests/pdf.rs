@@ -209,7 +209,7 @@ fn the_fields_of_a_form() {
         .set(16, "<</T(days)/FT/Ch/V[(Mon)(Tue)]>>")
         // (one that holds itself)
         .set(17, "<</T(group)/Kids[17 0 R 19 0 R]>>")
-        .set(18, "<</Subtype/Widget>>")
+        .set(18, "<</Subtype/Widget/T(signed)/FT/Sig/V<</Type/Sig>>>>")
         .set(19, "<</T(f1)/TU(Your name)/FT/Tx>>");
     let limits = Limits {
         parts: 7,
