@@ -56,11 +56,18 @@ pub fn decode_as<'a>(bytes: &'a [u8], named: Option<&'static Encoding>) -> (Cow<
 fn wide(bytes: &[u8]) -> Option<&'static Encoding> {
     let head = &bytes[..bytes.len().min(4096) & !1];
     let zeros = |at: usize| head.iter().skip(at).step_by(2).filter(|b| **b == 0).count();
-    let (even, odd, half) = (zeros(0), zeros(1), head.len() / 2);
+    let (even, zero, half) = (zeros(0), zeros(1), head.len() / 2);
+    // (bytes of any kind have zeros, too, but no text has marks that no text has)
+    let odd = |of: fn([u8; 2]) -> u16| {
+        head.as_chunks::<2>()
+            .0
+            .iter()
+            .any(|u| matches!(of(*u), 1..=8 | 14..=26))
+    };
     match () {
         _ if half < 2 => None,
-        _ if even == 0 && odd * 10 > half => Some(UTF_16LE),
-        _ if odd == 0 && even * 10 > half => Some(UTF_16BE),
+        _ if even == 0 && zero * 10 > half && !odd(u16::from_le_bytes) => Some(UTF_16LE),
+        _ if zero == 0 && even * 10 > half && !odd(u16::from_be_bytes) => Some(UTF_16BE),
         _ => None,
     }
 }
@@ -179,6 +186,7 @@ mod tests {
         let wide = |f: fn(u16) -> [u8; 2], s: &str| s.encode_utf16().flat_map(f).collect::<Vec<u8>>();
         assert_eq!(decode(&wide(u16::to_le_bytes, "plain words"), None), "plain words");
         assert_eq!(decode(&wide(u16::to_be_bytes, "\u{feff}да"), None), "да");
+        assert!(!is_wide(&[0, 1, 2, 3]) && !is_wide(&[1, 0, 2, 0]));
         assert_eq!(decode(b"", None), "");
         let named = |b: &[u8]| decode_as(b, None).1;
         assert_eq!(
