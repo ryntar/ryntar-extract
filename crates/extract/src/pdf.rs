@@ -30,7 +30,18 @@ struct Stop;
 pub fn read(file: &[u8], cx: &Cx, out: &mut Out) -> Result<Document> {
     pdfsize::before(file, cx.left.get())?;
     let done = catch_unwind(AssertUnwindSafe(|| pages(file, cx, out)));
-    done.unwrap_or_else(|_| Err(Error::Broken("the PDF cannot be read".into())))
+    done.unwrap_or_else(|e| {
+        failed(e);
+        Err(Error::Broken("the PDF cannot be read".into()))
+    })
+}
+
+/// Goes on after a panic. What else is thrown is not of the file but of the program around, such as the end of a request for
+/// which there is no memory: that goes on its way.
+fn failed(e: Box<dyn std::any::Any + Send>) {
+    if !e.is::<&str>() && !e.is::<String>() {
+        resume_unwind(e);
+    }
 }
 
 fn find(all: &[u8], what: &[u8]) -> Option<usize> {
@@ -77,7 +88,10 @@ fn pages(file: &[u8], cx: &Cx, out: &mut Out) -> Result<Document> {
             Err(e) if e.is::<Stop>() && out.is_full() => break,
             Err(e) if e.is::<Stop>() => return Err(LATE),
             // (the other pages may be good)
-            Err(_) => bad += 1,
+            Err(e) => {
+                failed(e);
+                bad += 1;
+            }
         }
         out.push("\n");
         notes(page.raw(), cx, &mut files, out)?;
