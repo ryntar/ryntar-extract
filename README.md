@@ -11,8 +11,10 @@ files are not trusted: what is unpacked, how deep it lies and how much text come
 | HTML, XML, JSON, CSV, plain text (the encoding is found out) | works |
 | PDF, by [hayro](https://github.com/LaurenzV/hayro) | works |
 | odt, ods, odp, epub, rtf | works |
+| doc, xls, ppt of Office 97 to 2003; doc and xls of Office 95 | works |
 
-Not planned for the first version: text in pictures (OCR), old doc, xls and ppt, mail, archives.
+Not planned for the first version: text in pictures (OCR), mail, archives, workbooks older than Excel 5. A workbook that is only
+protected against changes may be encrypted by Excel with a password that everyone knows; it counts as encrypted here.
 
 ## Command
 

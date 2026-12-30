@@ -5,13 +5,13 @@ use crate::{Limits, Result};
 use std::collections::HashMap;
 
 #[derive(Clone, Debug)]
-struct Level {
-    start: u32,
-    format: String,
+pub struct Level {
+    pub start: u32,
+    pub format: String,
     /// `%1.%2)`: the numbers of the levels, and what stands between them.
-    text: String,
+    pub text: String,
     /// The numbers of the levels above are shown as plain ones.
-    legal: bool,
+    pub legal: bool,
 }
 
 impl Default for Level {
@@ -25,7 +25,7 @@ impl Default for Level {
     }
 }
 
-type Levels = HashMap<usize, Level>;
+pub type Levels = HashMap<usize, Level>;
 
 #[derive(Default)]
 struct List {
@@ -54,6 +54,21 @@ impl Numbering {
             all.styles(xml, limits)?;
         }
         Ok(all)
+    }
+
+    /// A kind of lists.
+    pub fn kind(&mut self, id: String, levels: Levels) {
+        self.kinds.insert(id, levels);
+    }
+
+    /// A list of a kind, with the levels where it is counted otherwise.
+    pub fn list(&mut self, id: String, of: String, starts: HashMap<usize, u32>, levels: Levels) {
+        self.lists.insert(id, List { of, starts, levels });
+    }
+
+    /// The list and level of a style, and the style it stands on.
+    pub fn style(&mut self, id: String, list: Option<String>, level: usize, base: Option<String>) {
+        self.styles.insert(id, (list, level, base));
     }
 
     fn lists(&mut self, xml: &[u8], limits: &Limits) -> Result<()> {

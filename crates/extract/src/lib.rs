@@ -11,6 +11,7 @@
 
 mod date;
 mod detect;
+mod doc;
 mod docx;
 mod epub;
 mod html;
@@ -24,9 +25,12 @@ mod out;
 mod pack;
 mod pdf;
 mod pdfsize;
+mod ppt;
 mod pptx;
+mod props;
 mod rtf;
 mod text;
+mod xls;
 mod xlsx;
 mod xml;
 
@@ -174,7 +178,7 @@ fn read(file: &[u8], name: Option<&str>, cx: &Cx, out: &mut out::Out) -> Result<
         detect::ODT | detect::ODP => odf::read(file, false, cx, out)?,
         detect::ODS => odf::read(file, true, cx, out)?,
         detect::RTF => rtf::read(file, cx, out)?,
-        detect::OFFICE => ole::read(file, cx, out)?,
+        detect::DOC | detect::XLS | detect::PPT | detect::OFFICE => ole::read(file, cx, out)?,
         detect::EPUB => epub::read(file, cx, out)?,
         detect::PDF => pdf::read(file, cx, out)?,
         detect::HTML | detect::XHTML => html::read(file, cx, out)?,

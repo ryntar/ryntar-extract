@@ -10,7 +10,10 @@ pub const ENCRYPTED_OOXML: &str = "application/x-tika-ooxml-protected";
 pub const ODT: &str = "application/vnd.oasis.opendocument.text";
 pub const ODS: &str = "application/vnd.oasis.opendocument.spreadsheet";
 pub const ODP: &str = "application/vnd.oasis.opendocument.presentation";
-/// The compound files of old Office.
+pub const DOC: &str = "application/msword";
+pub const XLS: &str = "application/vnd.ms-excel";
+pub const PPT: &str = "application/vnd.ms-powerpoint";
+/// Compound files of any other kind.
 pub const OFFICE: &str = "application/x-tika-msoffice";
 pub const RTF: &str = "application/rtf";
 pub const EPUB: &str = "application/epub+zip";
@@ -29,7 +32,7 @@ pub fn detect(file: &[u8], name: Option<&str>) -> &'static str {
         _ if head.windows(5).any(|w| w == b"%PDF-") => PDF,
         _ if starts(b"{\\rtf") => RTF,
         _ if starts(b"PK\x03\x04") || starts(b"PK\x05\x06") => package(file),
-        _ if starts(&[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]) => compound(file),
+        _ if starts(&[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]) => crate::ole::kind(file),
         _ if starts(b"\x89PNG\r\n\x1a\n") => "image/png",
         _ if starts(&[0xff, 0xd8, 0xff]) => "image/jpeg",
         _ if starts(b"GIF8") => "image/gif",
@@ -85,15 +88,6 @@ fn package(file: &[u8]) -> &'static str {
     main.iter()
         .find(|(m, _)| types.contains(m))
         .map_or("application/zip", |(_, t)| t)
-}
-
-/// The compound files of old Office; an encrypted new one lies in such a file, too.
-fn compound(file: &[u8]) -> &'static str {
-    let wide: Vec<u8> = "EncryptedPackage".encode_utf16().flat_map(u16::to_le_bytes).collect();
-    match file.windows(wide.len()).step_by(1).any(|w| w == wide) {
-        true => ENCRYPTED_OOXML,
-        false => OFFICE,
-    }
 }
 
 fn words(file: &[u8], name: Option<&str>) -> &'static str {

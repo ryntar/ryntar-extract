@@ -6,6 +6,7 @@ use crate::pack::Pack;
 use crate::xml::{walk, Node};
 use crate::{inner, numfmt, Cx, Document, Limits, Result};
 use std::collections::HashMap;
+use std::rc::Rc;
 
 pub fn read(file: &[u8], cx: &Cx, out: &mut Out) -> Result<Document> {
     let limits = cx.limits;
@@ -91,14 +92,15 @@ fn shared(xml: &[u8], limits: &Limits) -> Result<Vec<String>> {
 }
 
 /// The number format of each style of cells.
-fn formats(xml: &[u8], limits: &Limits) -> Result<Vec<String>> {
-    let mut own: HashMap<u32, String> = HashMap::new();
+fn formats(xml: &[u8], limits: &Limits) -> Result<Vec<Rc<str>>> {
+    let mut own: HashMap<u32, Rc<str>> = HashMap::new();
     let (mut cells, mut within) = (Vec::new(), false);
     walk(xml, limits, |n| {
         match n {
             Node::Open("numFmt", a) => {
                 if let Some(id) = a.get("numFmtId").and_then(|i| i.parse().ok()) {
-                    own.insert(id, a.get("formatCode").unwrap_or("").chars().take(1000).collect());
+                    let code: String = a.get("formatCode").unwrap_or("").chars().take(1000).collect();
+                    own.insert(id, code.into());
                 }
             }
             Node::Open("cellXfs", _) => within = true,
@@ -110,17 +112,17 @@ fn formats(xml: &[u8], limits: &Limits) -> Result<Vec<String>> {
         }
         Ok(true)
     })?;
-    let code = |id: &u32| {
-        own.get(id)
-            .cloned()
-            .unwrap_or_else(|| numfmt::built_in(*id).to_string())
+    // (many styles of one format share it)
+    let mut code = |id: &u32| {
+        let code = own.entry(*id).or_insert_with(|| numfmt::built_in(*id).into());
+        code.clone()
     };
-    Ok(cells.iter().map(code).collect())
+    Ok(cells.iter().map(&mut code).collect())
 }
 
 struct Book<'a> {
     texts: &'a [String],
-    formats: &'a [String],
+    formats: &'a [Rc<str>],
     from_1904: bool,
 }
 
@@ -181,7 +183,7 @@ impl Book<'_> {
             }),
             "n" => match value.trim().parse::<f64>() {
                 Ok(v) => {
-                    let code = self.formats.get(style).map_or("General", String::as_str);
+                    let code = self.formats.get(style).map_or("General", |c| c);
                     out.push(&numfmt::show(v, code, self.from_1904));
                 }
                 Err(_) => out.push(value),
@@ -192,7 +194,7 @@ impl Book<'_> {
 }
 
 /// The line above or below a printed sheet, without its marks: `&L` left, `&"Arial"` the font, `&12` its size.
-fn margin_text(s: &str) -> String {
+pub fn margin_text(s: &str) -> String {
     let mut out = String::new();
     let mut c = s.chars().peekable();
     while let Some(x) = c.next() {

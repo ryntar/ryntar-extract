@@ -23,4 +23,7 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 workspace = true
 
 [dev-dependencies]
+encoding_rs = "0.8"
+cfb = "0.17.0"
+flate2 = "1"
 zip = { version = "9", default-features = false, features = ["deflate"] }
