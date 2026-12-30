@@ -101,6 +101,7 @@ fn pages(file: &[u8], cx: &Cx, out: &mut Out) -> Result<Document> {
     }
     let root = pdf.xref().get::<Dict>(pdf.xref().root_id()).unwrap_or_else(Dict::empty);
     outline(&root, pdf.xref(), cx, out);
+    form(&root, cx, out);
     attached(&root, cx, &mut files, out)?;
     let m = pdf.metadata();
     let text = |t: &Option<Box<[u8]>>| t.as_ref().map(|t| string(t)).filter(|t| !t.trim().is_empty());
@@ -235,6 +236,59 @@ fn notes(page: &Dict, cx: &Cx, files: &mut Files, out: &mut Out) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The names and the values of the fields of a form.
+fn form(root: &Dict, cx: &Cx, out: &mut Out) {
+    fn fields<'a>(of: &Dict<'a>, key: &str, most: usize) -> Vec<Dict<'a>> {
+        let all = of.get::<Array>(key);
+        let mut all: Vec<Dict> = all.map_or(Vec::new(), |a| a.filter_iter::<Dict>().take(most).collect());
+        // (in their order, the first is taken from the end)
+        all.reverse();
+        all
+    }
+    let most = cx.limits.parts;
+    let mut waiting = root
+        .get::<Dict>("AcroForm")
+        .map_or(Vec::new(), |f| fields(&f, "Fields", most));
+    // (fields may hold each other)
+    for _ in 0..most {
+        let Some(field) = waiting.pop().filter(|_| !out.is_full()) else {
+            return;
+        };
+        if waiting.len() < most {
+            waiting.extend(fields(&field, "Kids", most));
+        }
+        // (what has no name is only a place of the field above)
+        let Some(name) = field.get::<Text>("T") else {
+            continue;
+        };
+        // (a group of fields)
+        if field.contains_key("Kids") && !field.contains_key("V") {
+            continue;
+        }
+        // (the name for people, if there is one)
+        let shown = field.get::<Text>("TU").map(|t| string(t.as_bytes()));
+        let shown = shown.filter(|t| !t.trim().is_empty());
+        let name = shown.unwrap_or_else(|| string(name.as_bytes()));
+        let one = || {
+            let text = field.get::<Text>("V").map(|t| string(t.as_bytes()));
+            text.or_else(|| Some(String::from_utf8_lossy(field.get::<Name>("V")?.as_ref()).into_owned()))
+        };
+        let value = match field.get::<Array>("V") {
+            Some(all) => all
+                .filter_iter::<Text>()
+                .map(|t| string(t.as_bytes()))
+                .collect::<Vec<_>>()
+                .join(", "),
+            None => one().unwrap_or_default(),
+        };
+        out.push("\t");
+        out.push(&name);
+        out.push(": ");
+        out.push(&value);
+        out.push("\n");
+    }
 }
 
 /// The files within the PDF that were read.

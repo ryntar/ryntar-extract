@@ -197,3 +197,25 @@ fn a_broken_file_is_an_error() {
         Ok("found".into())
     );
 }
+
+#[test]
+fn the_fields_of_a_form() {
+    let form = "<</Fields[14 0 R 15 0 R 16 0 R 17 0 R]>>";
+    let file = Pdf::new("")
+        .set(1, "<</Type/Catalog/Pages 2 0 R/AcroForm 13 0 R>>")
+        .set(13, form)
+        .set(14, "<</T(who)/FT/Tx/V(Ann)/Kids[18 0 R]>>")
+        .set(15, "<</T(sure)/FT/Btn/V/Yes>>")
+        .set(16, "<</T(days)/FT/Ch/V[(Mon)(Tue)]>>")
+        // (one that holds itself)
+        .set(17, "<</T(group)/Kids[17 0 R 19 0 R]>>")
+        .set(18, "<</Subtype/Widget>>")
+        .set(19, "<</T(f1)/TU(Your name)/FT/Tx>>");
+    let limits = Limits {
+        parts: 7,
+        ..Default::default()
+    };
+    let d = extract(&file.file(), &limits).unwrap();
+    let want = "\twho: Ann\n\tsure: Yes\n\tdays: Mon, Tue\n\tYour name: \n";
+    assert!(d.text.ends_with(want), "{:?}", d.text);
+}
