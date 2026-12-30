@@ -11,7 +11,7 @@ use std::cell::RefCell;
 
 pub fn read(file: &[u8], _: &Cx, to: &mut Out) -> Result<Document> {
     let named = said_encoding(&file[..file.len().min(8192)]);
-    let text = crate::text::decode(file, named);
+    let (text, charset) = crate::text::decode_as(file, named);
     let sink = Page(RefCell::new(State {
         out: Out::new(to.room()),
         doc: Document::default(),
@@ -31,7 +31,10 @@ pub fn read(file: &[u8], _: &Cx, to: &mut Out) -> Result<Document> {
     if state.out.is_full() {
         to.fill();
     }
-    Ok(state.doc)
+    Ok(Document {
+        charset: Some(charset),
+        ..state.doc
+    })
 }
 
 /// The encoding that a page names in its head.
@@ -188,7 +191,17 @@ impl State {
             return;
         };
         let field = match name.to_ascii_lowercase().as_str() {
-            "author" => &mut self.doc.author,
+            "author" => return self.doc.authors.push(content),
+            "geo.position" | "icbm" => {
+                let mut at = content.split([',', ';']).map(str::trim);
+                if let (Some(lat), Some(lon)) = (at.next(), at.next()) {
+                    if lat.parse::<f64>().is_ok() && lon.parse::<f64>().is_ok() {
+                        self.doc.more.insert("latitude", lat.to_string());
+                        self.doc.more.insert("longitude", lon.to_string());
+                    }
+                }
+                return;
+            }
             "keywords" => &mut self.doc.keywords,
             "description" => &mut self.doc.description,
             _ => return,
@@ -213,7 +226,7 @@ mod tests {
              <pre>a\n  b</pre>&nbsp;&copy;<template><p>no</template></body></html>",
         );
         assert_eq!(d.title.as_deref(), Some("A & b"));
-        assert_eq!(d.author.as_deref(), Some("Ann"));
+        assert_eq!(d.authors, ["Ann"]);
         assert_eq!(d.text, "Head\none two\nthree\n\t1\t2\n\na\n  b\n\u{a0}©\n");
     }
 

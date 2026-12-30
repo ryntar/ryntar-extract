@@ -37,7 +37,7 @@ fn a_document() {
     let d = extract(&d, &Limits::default()).unwrap();
     assert_eq!(d.text, "One\ttwo\n\ta\n\n");
     assert_eq!(
-        (d.title.as_deref(), d.author.as_deref()),
+        (d.title.as_deref(), d.authors.first().map(String::as_str)),
         (Some("A title"), Some("Ann"))
     );
     assert_eq!(d.created.as_deref(), Some("2026-01-02T03:04:05Z"));

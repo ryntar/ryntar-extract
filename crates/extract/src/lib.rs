@@ -9,6 +9,7 @@
 //! Files are not trusted. Whatever a file says, [`Limits`] hold what is unpacked, how deep things lie in each other and
 //! how much text comes out; a file that goes past them, or is broken, gives an [`Error`].
 
+mod date;
 mod detect;
 mod docx;
 mod epub;
@@ -40,7 +41,7 @@ pub struct Document {
     /// The text goes on in the file: [`Limits::text`] ended it.
     pub truncated: bool,
     pub title: Option<String>,
-    pub author: Option<String>,
+    pub authors: Vec<String>,
     pub keywords: Option<String>,
     pub description: Option<String>,
     /// As the file has it: ISO 8601 in the formats that are read here.
@@ -48,6 +49,11 @@ pub struct Document {
     pub modified: Option<String>,
     /// ISO 639-1 where there is such a code. Found from the text; `None` when the text is too short to tell.
     pub language: Option<String>,
+    /// The encoding of a text or a page, such as `UTF-8`; bytes that are the same in many are `ISO-8859-1`.
+    pub charset: Option<&'static str>,
+    /// What only some formats know: `modifier`, `publisher`, `creator_tool`, `print_date`, `subject`, `comments`, `identifier`,
+    /// `contributor`, `coverage`, `relation`, `rights`, `source`, `type`, `format`, `metadata_date`, `latitude`, `longitude`.
+    pub more: std::collections::BTreeMap<&'static str, String>,
 }
 
 /// How much a file may ask for.
@@ -134,6 +140,21 @@ pub fn extract_named(file: &[u8], name: Option<&str>, limits: &Limits) -> Result
     Ok(doc)
 }
 
+/// The name in [`Document::more`] of a word of the Dublin Core.
+fn more(name: &str) -> Option<&'static str> {
+    const WORDS: [&str; 8] = [
+        "identifier",
+        "publisher",
+        "contributor",
+        "rights",
+        "source",
+        "relation",
+        "coverage",
+        "type",
+    ];
+    WORDS.into_iter().find(|w| *w == name)
+}
+
 /// What a file and all the files within it share.
 struct Cx<'a> {
     limits: &'a Limits,
@@ -163,6 +184,13 @@ fn read(file: &[u8], name: Option<&str>, cx: &Cx, out: &mut out::Out) -> Result<
         t if t.starts_with("text/") => text::read(file, cx, out)?,
         t => return Err(Error::Unsupported(t)),
     };
+    for key in ["print_date", "metadata_date"] {
+        if let Some(d) = doc.more.get_mut(key) {
+            *d = date::plain(std::mem::take(d));
+        }
+    }
+    doc.created = doc.created.map(date::plain);
+    doc.modified = doc.modified.map(date::plain);
     doc.content_type = kind.to_string();
     Ok(doc)
 }

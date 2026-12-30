@@ -23,7 +23,7 @@ enum For {
 
 const HEX: [u8; 16] = *b"0123456789abcdef";
 
-const PROPERTIES: [&str; 5] = ["title", "author", "keywords", "subject", "doccomm"];
+const PROPERTIES: [&str; 6] = ["title", "author", "keywords", "subject", "doccomm", "comment"];
 
 /// Groups that hold no text of the document. Others that are not known say so themselves by `\*`.
 const NOTHING: [&str; 23] = [
@@ -90,7 +90,7 @@ struct Reader<'o> {
     row: Vec<String>,
     /// What a property or a font says.
     said: String,
-    properties: [Option<String>; 5],
+    properties: [Option<String>; 6],
     time: [i64; 5],
     times: [Option<String>; 2],
 }
@@ -133,13 +133,16 @@ pub fn read(file: &[u8], cx: &Cx, out: &mut Out) -> Result<Document> {
         r.paragraph();
     }
     r.end_row();
-    let [title, author, keywords, subject, comment] = r.properties;
+    let [title, author, keywords, subject, comment, remark] = r.properties;
     let [created, modified] = r.times;
     Ok(Document {
         title,
-        author,
+        authors: author.into_iter().collect(),
         keywords,
-        description: subject.or(comment),
+        more: [("comments", comment.or(remark)), ("subject", subject)]
+            .into_iter()
+            .filter_map(|(k, v)| Some((k, v?)))
+            .collect(),
         created,
         modified,
         ..Document::default()

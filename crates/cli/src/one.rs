@@ -52,25 +52,32 @@ pub fn show(name: &str, o: &Options) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn said(d: &Document) -> [(&'static str, Option<&String>); 8] {
-    [
-        ("content_type", Some(&d.content_type)),
-        ("title", d.title.as_ref()),
-        ("author", d.author.as_ref()),
-        ("keywords", d.keywords.as_ref()),
-        ("description", d.description.as_ref()),
-        ("created", d.created.as_ref()),
-        ("modified", d.modified.as_ref()),
-        ("language", d.language.as_ref()),
-    ]
+fn said(d: &Document) -> Vec<(&'static str, Option<String>)> {
+    let authors = (!d.authors.is_empty()).then(|| d.authors.join(", "));
+    let first = [
+        ("content_type", Some(d.content_type.clone())),
+        ("title", d.title.clone()),
+        ("author", authors),
+        ("keywords", d.keywords.clone()),
+        ("description", d.description.clone()),
+        ("created", d.created.clone()),
+        ("modified", d.modified.clone()),
+        ("language", d.language.clone()),
+        ("charset", d.charset.map(String::from)),
+    ];
+    let more = d.more.iter().map(|(k, v)| (*k, Some(v.clone())));
+    first.into_iter().chain(more).collect()
 }
 
 fn document(d: Document) -> Value {
     let mut all = Map::new();
     for (k, v) in said(&d) {
         if let Some(v) = v {
-            all.insert(k.into(), v.clone().into());
+            all.insert(k.into(), v.into());
         }
+    }
+    if d.authors.len() > 1 {
+        all.insert("author".into(), json!(d.authors));
     }
     if d.truncated {
         all.insert("truncated".into(), true.into());

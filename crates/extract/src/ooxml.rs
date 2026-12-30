@@ -62,14 +62,28 @@ pub fn main_part(pack: &Pack, usual: &str, limits: &Limits) -> Result<String> {
     Ok(main.and_then(|r| r.part).unwrap_or_else(|| usual.to_string()))
 }
 
-/// Title, author, dates.
+/// Title, author, dates, company.
 pub fn properties(pack: &Pack, limits: &Limits, doc: &mut Document) -> Result<()> {
     let all = relations(pack, "", limits)?;
-    let part = all
-        .into_iter()
-        .find(|r| r.kind == "core-properties")
-        .and_then(|r| r.part);
-    let Some(xml) = pack.part(part.as_deref().unwrap_or("docProps/core.xml"))? else {
+    let read = |kind: &str, usual: &str| {
+        let part = all.iter().find(|r| r.kind == kind).and_then(|r| r.part.as_deref());
+        pack.part(part.unwrap_or(usual))
+    };
+    let mut company = None;
+    if let Some(xml) = read("extended-properties", "docProps/app.xml")? {
+        let mut said = String::new();
+        walk(&xml, limits, |n| {
+            match n {
+                Node::Open(..) => said.clear(),
+                Node::Text(t) => said.push_str(t),
+                Node::Close("Company") if !said.trim().is_empty() => company = Some(said.trim().to_string()),
+                Node::Close(_) => {}
+            }
+            Ok(company.is_none())
+        })?;
+    }
+    doc.more.extend(company.map(|c| ("publisher", c)));
+    let Some(xml) = read("core-properties", "docProps/core.xml")? else {
         return Ok(());
     };
     let mut said = String::new();
@@ -78,18 +92,30 @@ pub fn properties(pack: &Pack, limits: &Limits, doc: &mut Document) -> Result<()
             Node::Open(..) => said.clear(),
             Node::Text(t) => said.push_str(t),
             Node::Close(name) => {
+                let t = Some(said.trim().to_string()).filter(|t| !t.is_empty());
                 let field = match name {
                     "title" => &mut doc.title,
-                    "creator" => &mut doc.author,
+                    "creator" => {
+                        let all = t.as_deref().unwrap_or("").split(';').map(str::trim);
+                        doc.authors = all.filter(|a| !a.is_empty()).map(String::from).collect();
+                        return Ok(true);
+                    }
+                    "lastModifiedBy" | "lastPrinted" | "subject" => {
+                        let key = match name {
+                            "lastPrinted" => "print_date",
+                            "subject" => "subject",
+                            _ => "modifier",
+                        };
+                        doc.more.extend(t.map(|t| (key, t)));
+                        return Ok(true);
+                    }
                     "keywords" => &mut doc.keywords,
                     "description" => &mut doc.description,
                     "created" => &mut doc.created,
                     "modified" => &mut doc.modified,
                     _ => return Ok(true),
                 };
-                let t = said.trim();
-                *field = (!t.is_empty()).then(|| t.to_string());
-                said.clear();
+                *field = t;
             }
         }
         Ok(true)

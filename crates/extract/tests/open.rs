@@ -47,7 +47,7 @@ fn an_open_text() {
         "I. Head\nOne two  three\tx [a note]. On May\na comment\n1) a\nb\n(1.a) c\n2) d\n\t1\t\t\t2\n\nbelow\nE\n";
     assert_eq!(d.text, text);
     assert_eq!(
-        (d.title.as_deref(), d.author.as_deref()),
+        (d.title.as_deref(), d.authors.first().map(String::as_str)),
         (Some("A title"), Some("Ann"))
     );
     assert_eq!(d.keywords.as_deref(), Some("k1, k2"));
@@ -113,8 +113,8 @@ fn a_book() {
     };
     let d = of(&[]).unwrap();
     assert_eq!(d.text.split_whitespace().collect::<Vec<_>>(), ["first", "second"]);
-    let said = (d.title.as_deref(), d.author.as_deref(), d.language.as_deref());
-    assert_eq!(said, (Some("A book"), Some("Ann, Bob"), Some("en")));
+    let said = (d.title.as_deref(), d.authors.join("+"), d.language.as_deref());
+    assert_eq!(said, (Some("A book"), "Ann+Bob".into(), Some("en")));
     let locked = |part: &str| format!("<e><CipherReference URI='{part}'/></e>");
     assert!(of(&[("META-INF/encryption.xml", &locked("in/font.otf"))]).is_ok());
     let page = of(&[("META-INF/encryption.xml", &locked("in/a%20b.html"))]);
@@ -152,9 +152,12 @@ fn what_rich_text_says_of_itself() {
         r"{\info{\upr{\title ???}{\*\ud{\title \u1044?\u1072?}}}{\author Ann}{\subject what}{\creatim\yr2026\mo1\dy2\hr3\min4}{\nofpages3}}text",
     );
     assert_eq!(d.text, "text\n");
-    assert_eq!((d.title.as_deref(), d.author.as_deref()), (Some("Да"), Some("Ann")));
     assert_eq!(
-        (d.description.as_deref(), d.created.as_deref()),
+        (d.title.as_deref(), d.authors.first().map(String::as_str)),
+        (Some("Да"), Some("Ann"))
+    );
+    assert_eq!(
+        (d.more.get("subject").map(String::as_str), d.created.as_deref()),
         (Some("what"), Some("2026-01-02T03:04:00Z"))
     );
 }

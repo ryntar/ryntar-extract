@@ -20,7 +20,7 @@ pub fn read(file: &[u8], cx: &Cx, out: &mut Out) -> Result<Document> {
     let dir = book.rsplit_once('/').map_or("", |(d, _)| d);
     let mut doc = Document::default();
     let (mut parts, mut order) = (HashMap::new(), Vec::new());
-    let (mut said, mut authors, mut words) = (String::new(), Vec::new(), Vec::new());
+    let (mut said, mut words) = (String::new(), Vec::new());
     walk(&pack.must(&book)?, cx.limits, |n| {
         match n {
             Node::Open(name, a) => {
@@ -40,7 +40,15 @@ pub fn read(file: &[u8], cx: &Cx, out: &mut Out) -> Result<Document> {
                 let t = Some(said.trim().to_string()).filter(|t| !t.is_empty());
                 match name {
                     "title" if doc.title.is_none() => doc.title = t,
-                    "creator" => authors.extend(t),
+                    "creator" => doc.authors.extend(t),
+                    "identifier" | "publisher" | "contributor" | "rights" | "source" | "relation" | "coverage"
+                    | "type" => {
+                        let key = crate::more(name).zip(t);
+                        // (of several the first)
+                        if let Some((k, t)) = key {
+                            doc.more.entry(k).or_insert(t);
+                        }
+                    }
                     "subject" => words.extend(t),
                     "description" if doc.description.is_none() => doc.description = t,
                     "date" if doc.created.is_none() => doc.created = t,
@@ -53,7 +61,6 @@ pub fn read(file: &[u8], cx: &Cx, out: &mut Out) -> Result<Document> {
         }
         Ok(true)
     })?;
-    doc.author = (!authors.is_empty()).then(|| authors.join(", "));
     doc.keywords = (!words.is_empty()).then(|| words.join(", "));
     if let Some(xml) = pack.part("META-INF/encryption.xml")? {
         if pages_locked(&xml, &parts, cx.limits)? {

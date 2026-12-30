@@ -324,6 +324,30 @@ impl Read {
                 self.language = Some(v);
                 return;
             }
+            "charset" => {
+                if let (Some(Value::String(t)), Some(c)) = (self.meta.get_mut("Content-Type"), v.as_str()) {
+                    t.push_str("; charset=");
+                    t.push_str(c);
+                }
+                return;
+            }
+            "subject" => &["dc:subject"],
+            "modifier" => &["meta:last-author"],
+            "print_date" => &["meta:print-date"],
+            "comments" => &["w:Comments"],
+            "creator_tool" => &["xmp:CreatorTool"],
+            "metadata_date" => &["xmp:MetadataDate"],
+            "latitude" => &["geo:lat"],
+            "longitude" => &["geo:long"],
+            "identifier" => &["dc:identifier"],
+            "publisher" => &["dc:publisher"],
+            "contributor" => &["dc:contributor"],
+            "rights" => &["dc:rights"],
+            "source" => &["dc:source"],
+            "relation" => &["dc:relation"],
+            "coverage" => &["dc:coverage"],
+            "type" => &["dc:type"],
+            "format" => &["dc:format"],
             _ => return,
         };
         for n in names {
@@ -356,8 +380,10 @@ impl Read {
         }
         out.push_str("<html xmlns=\"http://www.w3.org/1999/xhtml\">\n<head>\n");
         for (k, v) in &self.meta {
-            let v = v.as_str().unwrap_or("");
-            out.push_str(&format!("<meta name=\"{}\" content=\"{}\"/>\n", Escaped(k), Escaped(v)));
+            let all = v.as_array().map_or(std::slice::from_ref(v), Vec::as_slice);
+            for v in all.iter().filter_map(Value::as_str) {
+                out.push_str(&format!("<meta name=\"{}\" content=\"{}\"/>\n", Escaped(k), Escaped(v)));
+            }
         }
         let title = self.meta.get("dc:title").and_then(Value::as_str).unwrap_or("");
         out.push_str(&format!("<title>{}</title>\n</head>\n<body>\n", Escaped(title)));

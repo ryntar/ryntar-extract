@@ -143,9 +143,10 @@ fn what_lies_beside_the_pages() {
     assert_eq!(words, all);
     assert_eq!(d.content_type, "application/pdf");
     assert_eq!(d.title.as_deref(), Some("A title"));
-    assert_eq!(d.author.as_deref(), Some("Ann, Bob"));
+    assert_eq!(d.authors, ["Ann", "Bob"]);
     assert_eq!(d.keywords.as_deref(), Some("k1, k2"));
-    assert_eq!(d.description.as_deref(), Some("what –"));
+    assert_eq!(d.more["subject"], "what –");
+    assert!(d.more["format"].starts_with("application/pdf; version=1."));
     assert_eq!(d.created.as_deref(), Some("2024-03-01T01:00:00Z"));
     assert_eq!(d.modified.as_deref(), Some("2024-12-31T23:30:00Z"));
 }

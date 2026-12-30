@@ -64,7 +64,7 @@ fn properties(xml: &[u8], limits: &Limits, doc: &mut Document) -> Result<()> {
                 let t = Some(said.trim().to_string()).filter(|t| !t.is_empty());
                 match name {
                     "title" => doc.title = t,
-                    "creator" => doc.author = t,
+                    "creator" => doc.authors = t.into_iter().collect(),
                     "initial-creator" => first = t,
                     "description" => doc.description = t,
                     "keyword" => words.extend(t),
@@ -77,7 +77,9 @@ fn properties(xml: &[u8], limits: &Limits, doc: &mut Document) -> Result<()> {
         }
         Ok(true)
     })?;
-    doc.author = first.or(doc.author.take());
+    if let Some(first) = first {
+        doc.authors = vec![first];
+    }
     doc.keywords = (!words.is_empty()).then(|| words.join(", "));
     Ok(())
 }

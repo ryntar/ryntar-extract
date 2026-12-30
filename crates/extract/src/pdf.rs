@@ -92,11 +92,25 @@ fn pages(file: &[u8], cx: &Cx, out: &mut Out) -> Result<Document> {
     let text = |t: &Option<Box<[u8]>>| t.as_ref().map(|t| string(t)).filter(|t| !t.trim().is_empty());
     let said = root.get::<Stream>("Metadata").and_then(|s| s.decoded_data().ok());
     let said = said.map_or_else(Document::default, |x| packet(&x, cx.limits));
+    let mut more = said.more;
+    if let Some(tool) = text(&m.creator) {
+        more.entry("creator_tool").or_insert(tool);
+    }
+    more.extend(text(&m.subject).map(|s| ("subject", s)));
+    let version = match pdf.version() as usize {
+        n @ 0..=7 => format!("1.{n}"),
+        n => format!("2.{}", n - 8),
+    };
+    more.insert("format", format!("application/pdf; version={version}"));
     Ok(Document {
         title: said.title.or_else(|| text(&m.title)),
-        author: said.author.or_else(|| text(&m.author)),
+        authors: match said.authors.is_empty() {
+            true => text(&m.author).into_iter().collect(),
+            false => said.authors,
+        },
+        more,
         keywords: said.keywords.or_else(|| text(&m.keywords)),
-        description: said.description.or_else(|| text(&m.subject)),
+        description: said.description,
         created: m.creation_date.as_ref().map(date),
         modified: m.modification_date.as_ref().map(date),
         ..Document::default()
@@ -106,7 +120,6 @@ fn pages(file: &[u8], cx: &Cx, out: &mut Out) -> Result<Document> {
 /// What XMP, the newer form of the metadata, says. A broken one says what stands before the break.
 fn packet(xml: &[u8], limits: &Limits) -> Document {
     let mut doc = Document::default();
-    let mut authors: Vec<String> = Vec::new();
     let (mut within, mut said) = ("", String::new());
     let _ = walk(xml, limits, |n| {
         match n {
@@ -114,12 +127,19 @@ fn packet(xml: &[u8], limits: &Limits) -> Document {
                 if let Some(k) = a.get("Keywords") {
                     doc.keywords = Some(k.to_string());
                 }
+                for (word, key) in [("CreatorTool", "creator_tool"), ("MetadataDate", "metadata_date")] {
+                    if let Some(v) = a.get(word).filter(|v| !v.trim().is_empty()) {
+                        doc.more.insert(key, v.trim().to_string());
+                    }
+                }
                 within = match name {
                     "title" => "title",
                     "creator" => "creator",
                     "description" => "description",
                     "Keywords" => "Keywords",
-                    _ => within,
+                    "CreatorTool" => "creator_tool",
+                    "MetadataDate" => "metadata_date",
+                    _ => crate::more(name).unwrap_or(within),
                 };
                 said.clear();
             }
@@ -135,24 +155,27 @@ fn packet(xml: &[u8], limits: &Limits) -> Document {
                     "description" => Some(&mut doc.description),
                     "Keywords" => Some(&mut doc.keywords),
                     "creator" => {
-                        authors.push(t.to_string());
+                        doc.authors.push(t.to_string());
                         None
                     }
-                    _ => None,
+                    "" => None,
+                    key => {
+                        doc.more.entry(key).or_insert_with(|| t.to_string());
+                        None
+                    }
                 };
                 // (of many languages the first, which is the default)
                 if let Some(empty @ None) = field {
                     *empty = Some(t.to_string());
                 }
                 said.clear();
-                if name == within {
+                if name == within || matches!(name, "CreatorTool" | "MetadataDate") {
                     within = "";
                 }
             }
         }
         Ok(true)
     });
-    doc.author = (!authors.is_empty()).then(|| authors.join(", "));
     doc
 }
 
@@ -306,31 +329,10 @@ fn latin(b: u8) -> char {
 
 /// The time in UTC.
 fn date(d: &DateTime) -> String {
-    let offset = i64::from(d.utc_offset_hour) * 60;
-    let offset = offset + i64::from(d.utc_offset_minute) * if d.utc_offset_hour < 0 { -1 } else { 1 };
-    let minutes = i64::from(d.hour) * 60 + i64::from(d.minute) - offset;
-    // (days since 0000-03-01, so that the day a leap year has more comes last)
-    let (y, m) = match d.month {
-        1 | 2 => (i64::from(d.year) - 1, i64::from(d.month) + 9),
-        m => (i64::from(d.year), i64::from(m) - 3),
-    };
-    let day =
-        y * 365 + y.div_euclid(4) - y.div_euclid(100) + y.div_euclid(400) + (m * 153 + 2) / 5 + i64::from(d.day) - 1;
-    let day = day + minutes.div_euclid(1440);
-    let minutes = minutes.rem_euclid(1440);
-    let (era, day) = (day.div_euclid(146_097), day.rem_euclid(146_097));
-    let y = (day - day / 1460 + day / 36_524 - day / 146_096) / 365;
-    let day = day - (365 * y + y / 4 - y / 100);
-    let m = (5 * day + 2) / 153;
-    let date = day - (153 * m + 2) / 5 + 1;
-    let (y, m) = if m < 10 { (y, m + 3) } else { (y + 1, m - 9) };
-    format!(
-        "{:04}-{m:02}-{date:02}T{:02}:{:02}:{:02}Z",
-        y + era * 400,
-        minutes / 60,
-        minutes % 60,
-        d.second
-    )
+    let away = i64::from(d.utc_offset_hour) * 60;
+    let away = away + i64::from(d.utc_offset_minute) * if d.utc_offset_hour < 0 { -1 } else { 1 };
+    let seconds = (i64::from(d.hour) * 60 + i64::from(d.minute)) * 60 + i64::from(d.second);
+    crate::date::utc(d.year.into(), d.month.into(), d.day.into(), seconds, away * 60)
 }
 
 /// A character of a line.

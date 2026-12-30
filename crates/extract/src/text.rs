@@ -5,19 +5,38 @@ use encoding_rs::{Encoding, UTF_16BE, UTF_16LE, UTF_8};
 use std::borrow::Cow;
 
 pub fn read(file: &[u8], _: &Cx, out: &mut crate::out::Out) -> Result<Document> {
-    out.push(&decode(file, None));
-    Ok(Document::default())
+    let (text, charset) = decode_as(file, None);
+    out.push(&text);
+    Ok(Document {
+        charset: Some(charset),
+        ..Document::default()
+    })
 }
 
 /// Bytes as text: by the mark at their beginning, else by what they say of themselves, else as they look.
 pub fn decode<'a>(bytes: &'a [u8], named: Option<&'static Encoding>) -> Cow<'a, str> {
+    decode_as(bytes, named).0
+}
+
+/// [`decode`], and the name of the encoding.
+pub fn decode_as<'a>(bytes: &'a [u8], named: Option<&'static Encoding>) -> (Cow<'a, str>, &'static str) {
+    // (what Latin-1 has is called so, as it is usual)
+    let latin = || match bytes.iter().any(|b| matches!(b, b'\r' | 0x80..=0x9f)) {
+        true => "windows-1252",
+        false => "ISO-8859-1",
+    };
     if let Some((e, skip)) = Encoding::for_bom(bytes) {
-        return e.decode_without_bom_handling(&bytes[skip..]).0;
+        return (e.decode_without_bom_handling(&bytes[skip..]).0, e.name());
     }
     if let Ok(s) = std::str::from_utf8(bytes) {
         // (ISO-2022-JP looks like ASCII and is told by its escapes, UTF-16 by its zeros)
         if !bytes.contains(&0x1b) && !bytes.contains(&0) {
-            return Cow::Borrowed(s);
+            let name = match named {
+                Some(e) if e != encoding_rs::WINDOWS_1252 && s.is_ascii() => e.name(),
+                _ if s.is_ascii() => latin(),
+                _ => "UTF-8",
+            };
+            return (Cow::Borrowed(s), name);
         }
     }
     let e = named.or_else(|| wide(bytes)).unwrap_or_else(|| {
@@ -25,7 +44,12 @@ pub fn decode<'a>(bytes: &'a [u8], named: Option<&'static Encoding>) -> Cow<'a, 
         d.feed(&bytes[..bytes.len().min(1 << 20)], true);
         d.guess(None, chardetng::Utf8Detection::Allow)
     });
-    e.decode_without_bom_handling(bytes).0
+    let name = if e == encoding_rs::WINDOWS_1252 {
+        latin()
+    } else {
+        e.name()
+    };
+    (e.decode_without_bom_handling(bytes).0, name)
 }
 
 /// UTF-16 without a mark: every other byte of its spaces, digits and Latin letters is zero.
@@ -156,6 +180,11 @@ mod tests {
         assert_eq!(decode(&wide(u16::to_le_bytes, "plain words"), None), "plain words");
         assert_eq!(decode(&wide(u16::to_be_bytes, "\u{feff}да"), None), "да");
         assert_eq!(decode(b"", None), "");
+        let named = |b: &[u8]| decode_as(b, None).1;
+        assert_eq!(
+            [named(b"a"), named(b"a\r\n"), named("я".as_bytes())],
+            ["ISO-8859-1", "windows-1252", "UTF-8"]
+        );
     }
 
     #[test]
