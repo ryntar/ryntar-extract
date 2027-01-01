@@ -4,6 +4,7 @@
 //! (see [`crate::pdfsize`]), and [`Page`], which gets all that is drawn, leaves by unwinding when the text is enough or the
 //! time is up.
 
+use crate::ole::spend;
 use crate::out::Out;
 use crate::xml::{walk, Node};
 use crate::{pdfsize, Cx, Document, Error, Limits, Result};
@@ -15,7 +16,7 @@ use hayro_interpret::hayro_syntax::{LoadPdfError, Pdf};
 use hayro_interpret::kurbo::{Affine, BezPath, Point, Rect, Vec2};
 use hayro_interpret::{
     interpret_page, BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps, InterpreterCache,
-    InterpreterSettings, SoftMask,
+    InterpreterSettings, RenderContent, SoftMask,
 };
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
@@ -69,7 +70,11 @@ fn pages(file: &[u8], cx: &Cx, out: &mut Out) -> Result<Document> {
             Rect::new(0.0, 0.0, 1.0, 1.0),
             &cache,
             pdf.xref(),
-            InterpreterSettings::default(),
+            InterpreterSettings {
+                // (the words of a note are read from it, and those of a field from the form)
+                render_content: RenderContent::PAGE,
+                ..Default::default()
+            },
         );
         let mut on = Page {
             out: &mut *out,
@@ -101,7 +106,7 @@ fn pages(file: &[u8], cx: &Cx, out: &mut Out) -> Result<Document> {
     }
     let root = pdf.xref().get::<Dict>(pdf.xref().root_id()).unwrap_or_else(Dict::empty);
     outline(&root, pdf.xref(), cx, out);
-    form(&root, cx, out);
+    form(&root, cx, out)?;
     attached(&root, cx, &mut files, out)?;
     let m = pdf.metadata();
     let text = |t: &Option<Box<[u8]>>| t.as_ref().map(|t| string(t)).filter(|t| !t.trim().is_empty());
@@ -211,12 +216,8 @@ fn notes(page: &Dict, cx: &Cx, files: &mut Files, out: &mut Out) -> Result<()> {
         match kind {
             // (a popup is of another note)
             b"Popup" => continue,
-            // (a field that is not drawn yet leaves it to the program that shows it)
-            b"Widget" => {
-                if !a.contains_key("AP") {
-                    say(&a, "V");
-                }
-            }
+            // (what is filled in stands in the list of the fields)
+            b"Widget" => {}
             b"Link" => {
                 if let Some(action) = a.get::<Dict>("A") {
                     say(&action, "URI");
@@ -225,10 +226,7 @@ fn notes(page: &Dict, cx: &Cx, files: &mut Files, out: &mut Out) -> Result<()> {
             _ => {
                 say(&a, "T");
                 say(&a, "Subj");
-                // (a free text is drawn)
-                if kind != b"FreeText" {
-                    say(&a, "Contents");
-                }
+                say(&a, "Contents");
             }
         }
         if let Some(f) = a.get::<Dict>("FS") {
@@ -238,57 +236,172 @@ fn notes(page: &Dict, cx: &Cx, files: &mut Files, out: &mut Out) -> Result<()> {
     Ok(())
 }
 
-/// The names and the values of the fields of a form.
-fn form(root: &Dict, cx: &Cx, out: &mut Out) {
-    fn fields<'a>(of: &Dict<'a>, key: &str, most: usize) -> Vec<Dict<'a>> {
-        let all = of.get::<Array>(key);
-        let mut all: Vec<Dict> = all.map_or(Vec::new(), |a| a.filter_iter::<Dict>().take(most).collect());
-        // (in their order, the first is taken from the end)
-        all.reverse();
-        all
+/// A field of a form, with what it takes from those it lies in.
+struct Field<'a> {
+    own: Dict<'a>,
+    /// where its kind, its flags and its value stand
+    kind: Option<Dict<'a>>,
+    flags: Option<Dict<'a>>,
+    value: Option<Dict<'a>>,
+}
+
+impl<'a> Field<'a> {
+    fn new(own: Dict<'a>, of: Option<&Field<'a>>) -> Self {
+        let place = |key: &str, above: Option<&Dict<'a>>| match own.contains_key(key) {
+            true => Some(own.clone()),
+            false => above.cloned(),
+        };
+        Field {
+            kind: place("FT", of.and_then(|f| f.kind.as_ref())),
+            flags: place("Ff", of.and_then(|f| f.flags.as_ref())),
+            value: place("V", of.and_then(|f| f.value.as_ref())),
+            own,
+        }
     }
+
+    /// The fields within. What has no name is only a place on a page, unless one beside it has one.
+    fn within(&self, most: usize) -> Vec<Dict<'a>> {
+        let all = self.own.get::<Array>("Kids");
+        let all: Vec<Dict> = all.map_or(Vec::new(), |a| a.filter_iter::<Dict>().take(most).collect());
+        match all.iter().any(|k| k.contains_key("T")) {
+            true => all,
+            false => Vec::new(),
+        }
+    }
+
+    fn text(&self) -> Option<String> {
+        Some(string(self.value.as_ref()?.get::<Text>("V")?.as_bytes()))
+    }
+
+    /// What is filled in, as Elasticsearch writes it. `None` for a field that is not shown.
+    fn shown(&self, cx: &Cx) -> Result<Option<String>> {
+        const PUSH: i32 = 1 << 16;
+        let kind = self.kind.as_ref().and_then(|k| k.get::<Name>("FT"));
+        let value = self.value.as_ref();
+        Ok(Some(match kind.as_ref().map_or(&b""[..], |k| k.as_ref()) {
+            b"Tx" => match value.and_then(|v| v.get::<Stream>("V")) {
+                Some(long) => {
+                    let long = long.decoded_data().unwrap_or_default();
+                    spend(cx.left, long.len() as u64)?;
+                    string(&long)
+                }
+                None => self.text().unwrap_or_default(),
+            },
+            b"Ch" => {
+                let many = value.and_then(|v| v.get::<Array>("V"));
+                let all: Vec<String> = match many {
+                    Some(all) => all.filter_iter::<Text>().map(|t| string(t.as_bytes())).collect(),
+                    None => self.text().into_iter().collect(),
+                };
+                format!("[{}]", all.join(", "))
+            }
+            b"Btn" => {
+                let flags = self.flags.as_ref().and_then(|f| f.get::<i32>("Ff")).unwrap_or(0);
+                let on = value.and_then(|v| v.get::<Name>("V"));
+                let on = on.map(|n| String::from_utf8_lossy(n.as_ref()).into_owned());
+                match on {
+                    _ if flags & PUSH != 0 => String::new(),
+                    // (a number is that of a word in a list)
+                    Some(n) => {
+                        let words = self.own.get::<Array>("Opt");
+                        let word = words.and_then(|w| w.iter::<Text>().nth(n.parse().ok()?));
+                        word.map_or(n, |w| string(w.as_bytes()))
+                    }
+                    None => "Off".into(),
+                }
+            }
+            _ => return Ok(None),
+        }))
+    }
+
+    fn write(&self, group: bool, cx: &Cx, out: &mut Out) -> Result<()> {
+        let signed = self.value.as_ref().and_then(|v| v.get::<Dict>("V"));
+        let kind = self.kind.as_ref().and_then(|k| k.get::<Name>("FT"));
+        let value = match group {
+            true => self
+                .own
+                .get::<Text>("V")
+                .map_or(String::new(), |t| string(t.as_bytes())),
+            // (who signed, and when)
+            false if kind.is_some_and(|k| k.as_ref() == b"Sig") => {
+                let Some(by) = signed else { return Ok(()) };
+                for key in ["ContactInfo", "M", "Location", "Name", "Reason"] {
+                    let said = match key {
+                        "M" => by.get::<Text>(key).and_then(|t| moment(t.as_bytes())),
+                        _ => by.get::<Text>(key).map(|t| string(t.as_bytes())),
+                    };
+                    if let Some(said) = said.filter(|s| !s.is_empty()) {
+                        out.push("\t");
+                        out.push(&said);
+                        out.push("\n");
+                    }
+                }
+                return Ok(());
+            }
+            false => match self.shown(cx)? {
+                Some(v) => v,
+                None => return Ok(()),
+            },
+        };
+        out.push("\t");
+        if let Some(name) = self.own.get::<Text>("T") {
+            out.push(&string(name.as_bytes()));
+            out.push(": ");
+        }
+        out.push(&value);
+        out.push("\n");
+        Ok(())
+    }
+}
+
+/// The names and the values of the fields of a form.
+fn form(root: &Dict, cx: &Cx, out: &mut Out) -> Result<()> {
     let most = cx.limits.parts;
-    let mut waiting = root
-        .get::<Dict>("AcroForm")
-        .map_or(Vec::new(), |f| fields(&f, "Fields", most));
+    let Some(form) = root.get::<Dict>("AcroForm") else {
+        return Ok(());
+    };
+    // (the fields are there once more as XML, with names for people)
+    if let Some(newer) = packets(&form, cx)? {
+        if let Some(f) = crate::xfa::read(&newer, cx)? {
+            f.write(out);
+            return Ok(());
+        }
+    }
+    let first = form.get::<Array>("Fields");
+    let first: Vec<Dict> = first.map_or(Vec::new(), |a| a.filter_iter::<Dict>().take(most).collect());
+    // (in their order, the next is taken from the end)
+    let mut waiting: Vec<Field> = first.into_iter().rev().map(|f| Field::new(f, None)).collect();
     // (fields may hold each other)
     for _ in 0..most {
         let Some(field) = waiting.pop().filter(|_| !out.is_full()) else {
-            return;
+            break;
         };
+        let within = field.within(most);
+        field.write(!within.is_empty(), cx, out)?;
         if waiting.len() < most {
-            waiting.extend(fields(&field, "Kids", most));
+            waiting.extend(within.into_iter().rev().map(|f| Field::new(f, Some(&field))));
         }
-        // (what has no name is only a place of the field above)
-        let Some(name) = field.get::<Text>("T") else {
-            continue;
-        };
-        // (a group of fields, or a signature)
-        if field.contains_key("Kids") && !field.contains_key("V") || field.get::<Dict>("V").is_some() {
-            continue;
-        }
-        // (the name for people, if there is one)
-        let shown = field.get::<Text>("TU").map(|t| string(t.as_bytes()));
-        let shown = shown.filter(|t| !t.trim().is_empty());
-        let name = shown.unwrap_or_else(|| string(name.as_bytes()));
-        let one = || {
-            let text = field.get::<Text>("V").map(|t| string(t.as_bytes()));
-            text.or_else(|| Some(String::from_utf8_lossy(field.get::<Name>("V")?.as_ref()).into_owned()))
-        };
-        let value = match field.get::<Array>("V") {
-            Some(all) => all
-                .filter_iter::<Text>()
-                .map(|t| string(t.as_bytes()))
-                .collect::<Vec<_>>()
-                .join(", "),
-            None => one().unwrap_or_default(),
-        };
-        out.push("\t");
-        out.push(&name);
-        out.push(": ");
-        out.push(&value);
-        out.push("\n");
     }
+    Ok(())
+}
+
+/// The XML of a form, which lies in one stream or in several that go on with each other.
+fn packets(form: &Dict, cx: &Cx) -> Result<Option<Vec<u8>>> {
+    let streams: Vec<Stream> = match form.get::<Stream>("XFA") {
+        Some(one) => vec![one],
+        None => match form.get::<Array>("XFA") {
+            Some(all) => all.filter_iter::<Stream>().take(cx.limits.parts).collect(),
+            None => return Ok(None),
+        },
+    };
+    let mut xml = Vec::new();
+    for s in streams {
+        // (one that cannot be read leaves the XML broken)
+        let part = s.decoded_data().unwrap_or_default();
+        spend(cx.left, part.len() as u64)?;
+        xml.extend_from_slice(&part);
+    }
+    Ok(Some(xml))
 }
 
 /// The files within the PDF that were read.
@@ -401,6 +514,22 @@ fn date(d: &DateTime) -> String {
     let away = away + i64::from(d.utc_offset_minute) * if d.utc_offset_hour < 0 { -1 } else { 1 };
     let seconds = (i64::from(d.hour) * 60 + i64::from(d.minute)) * 60 + i64::from(d.second);
     crate::date::utc(d.year.into(), d.month.into(), d.day.into(), seconds, away * 60)
+}
+
+/// A time as PDF writes it: `D:20240131235959+02'00'`, of which all after the year may be left out.
+fn moment(t: &[u8]) -> Option<String> {
+    let t = t.strip_prefix(b"D:").unwrap_or(t);
+    let at = |from: usize, n: usize| -> Option<i64> { std::str::from_utf8(t.get(from..from + n)?).ok()?.parse().ok() };
+    let year = at(0, 4)?;
+    let part = |from: usize, least: i64| at(from, 2).unwrap_or(least);
+    let seconds = (part(8, 0) * 60 + part(10, 0)) * 60 + part(12, 0);
+    let away = (part(15, 0) * 60 + part(18, 0)) * 60;
+    let away = match t.get(14) {
+        Some(b'+') => away,
+        Some(b'-') => -away,
+        _ => 0,
+    };
+    Some(crate::date::utc(year, part(4, 1), part(6, 1), seconds, away))
 }
 
 /// A character of a line.

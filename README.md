@@ -13,8 +13,10 @@ files are not trusted: what is unpacked, how deep it lies and how much text come
 | odt, ods, odp, epub, rtf | works |
 | doc, xls, ppt of Office 97 to 2003; doc and xls of Office 95 | works |
 
-Not planned for the first version: text in pictures (OCR), mail, archives, workbooks older than Excel 5. A workbook that is only
-protected against changes may be encrypted by Excel with a password that everyone knows; it counts as encrypted here.
+Not planned for the first version: text in pictures (OCR), mail, archives, workbooks older than Excel 5.
+
+A file with a password is not read. A workbook that is only protected against changes is: Excel encrypts it with a password that it
+knows itself.
 
 ## Command
 
@@ -64,7 +66,8 @@ their numbers, cells of a sheet are shown as their number format shows them. Fil
 document, follow with their names. Text that was deleted while changes were tracked is left out.
 
 The lines of a PDF are the lines on the page, in the order they are drawn; an empty line stands where there is more room. After a
-page follow its notes and links, after the last page the outline and the files within.
+page follow its notes and links, after the last page the outline, the fields of the form with what is filled in (also of a form of
+LiveCycle, XFA), and the files within.
 
 ## Licence
 

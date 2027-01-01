@@ -133,7 +133,6 @@ fn what_lies_beside_the_pages() {
         "Ann",
         "a note",
         "http://a.b",
-        "filled",
         "Chapter 1",
         "Part 1.1",
         "Г",
@@ -198,24 +197,91 @@ fn a_broken_file_is_an_error() {
     );
 }
 
+/// What Elasticsearch gives for the same forms, but for the class of Java it writes before the value of a group.
 #[test]
 fn the_fields_of_a_form() {
-    let form = "<</Fields[14 0 R 15 0 R 16 0 R 17 0 R]>>";
+    let form = "<</Fields[14 0 R 15 0 R 16 0 R 17 0 R 20 0 R 22 0 R 23 0 R 24 0 R]>>";
+    let drawn = "/Rect[20 50 120 70]/AP<</N 25 0 R>>";
     let file = Pdf::new("")
         .set(1, "<</Type/Catalog/Pages 2 0 R/AcroForm 13 0 R>>")
         .set(13, form)
+        // (what has no name is the place of the field above)
         .set(14, "<</T(who)/FT/Tx/V(Ann)/Kids[18 0 R]>>")
         .set(15, "<</T(sure)/FT/Btn/V/Yes>>")
         .set(16, "<</T(days)/FT/Ch/V[(Mon)(Tue)]>>")
         // (one that holds itself)
         .set(17, "<</T(group)/Kids[17 0 R 19 0 R]>>")
-        .set(18, "<</Subtype/Widget/T(signed)/FT/Sig/V<</Type/Sig>>>>")
-        .set(19, "<</T(f1)/TU(Your name)/FT/Tx>>");
+        .set(18, format!("<</Subtype/Widget{drawn}>>").as_str())
+        .set(19, "<</T(f1)/TU(Your name)/FT/Tx>>")
+        // (what is not said is said above)
+        .set(20, "<</T(up)/FT/Tx/V(v)/Kids[21 0 R]>>")
+        .set(21, "<</T(own)>>")
+        .set(22, "<</T(one of)/FT/Btn/Ff 32768/V/1/Opt[(zero)(first)]>>")
+        .set(23, "<</T(signature)/FT/Sig>>")
+        .set(24, "<</T(by)/FT/Sig/V<</Name(Bo)/M(D:20240101120000+02'00')>>>>");
+    let d = extract(&file.file(), &Limits::default()).unwrap();
+    let want = "\n\twho: Ann\n\tsure: Yes\n\tdays: [Mon, Tue]\n\tgroup: \n\tf1: \n\tup: v\n\town: v\n\tone of: first\n\
+                \t2024-01-01T10:00:00Z\n\tBo\n";
+    assert!(d.text.ends_with(want), "{:?}", d.text);
+
+    // (fields that hold each other)
+    let file = file.set(19, "<</T(f1)/Kids[17 0 R 17 0 R]>>");
     let limits = Limits {
-        parts: 7,
+        parts: 50,
         ..Default::default()
     };
     let d = extract(&file.file(), &limits).unwrap();
-    let want = "\twho: Ann\n\tsure: Yes\n\tdays: Mon, Tue\n\tYour name: \n";
-    assert!(d.text.ends_with(want), "{:?}", d.text);
+    assert!(d.text.lines().count() < 60, "{:?}", d.text);
+}
+
+fn with_xfa(xml: &str, form: &str) -> Result<String, Error> {
+    let (a, b) = xml.split_at(xml.find("<template").unwrap_or(0));
+    let file = Pdf::new("")
+        .set(
+            1,
+            format!("<</Type/Catalog/Pages 2 0 R/AcroForm<<{form}/Fields[20 0 R]>>>>").as_str(),
+        )
+        .set(18, stream("", a.as_bytes()))
+        .set(19, stream("/Filter/FlateDecode", &zlib(b.as_bytes())))
+        .set(20, "<</T(old)/FT/Tx/V(value)>>");
+    extract(&file.file(), &Limits::default()).map(|d| d.text)
+}
+
+/// Every answer was seen from Elasticsearch.
+#[test]
+fn a_form_that_lies_in_the_file_as_xml() {
+    const FORM: &str = "/XFA[(a)18 0 R(b)19 0 R]";
+    let whole = |template: &str, data: &str| {
+        format!(
+            "<xdp:xdp xmlns:xdp=\"http://ns.adobe.com/xdp/\"><text>before</text>\
+             <template xmlns=\"http://www.xfa.org/schema/xfa-template/2.5/\">{template}</template>\
+             <xfa:datasets xmlns:xfa=\"http://www.xfa.org/schema/xfa-data/1.0/\"><xfa:data>{data}</xfa:data></xfa:datasets></xdp:xdp>"
+        )
+    };
+    let tip = |t: &str| format!("<assist><toolTip>{t}</toolTip></assist>");
+    let template = format!(
+        "<draw><value><exData><body><p>Rich <b>words</b></p><p>more</p></body></exData></value></draw>\
+         <field name=\"b\">{}</field><field name=\"a\"><caption><text>no</text></caption></field>\
+         <draw><text>end</text></draw><field name=\"b\"/><field name=\"none\"/>",
+        tip("Name &amp; all")
+    );
+    let xml = whole(
+        &template,
+        "<f><a>1</a><x>no field</x><b>2</b><b/><b>3<i/></b><b>4</b></f>",
+    );
+    let want = "before\nRich words\nmore\n\nend\n\tName & all: 2\n\tName & all: 4\n\ta: 1\n\tnone: \n";
+    let got = with_xfa(&xml, FORM).unwrap();
+    assert!(got.ends_with(want), "{got:?}");
+
+    // (one that is broken leaves the fields of the older form)
+    let old = "\told: value\n";
+    for cut in (1..xml.len()).step_by(7) {
+        let got = with_xfa(&xml[..cut], FORM).unwrap();
+        assert!(got.ends_with(old), "{cut}: {got:?}");
+    }
+    let risky = format!("<!DOCTYPE x [<!ENTITY e \"zz\">]>{xml}");
+    assert!(with_xfa(&risky, FORM).unwrap().ends_with(old));
+    assert!(with_xfa(&xml, "/XFA 99 0 R").unwrap().ends_with(old));
+    let deep = whole(&"<a>".repeat(100_000), "");
+    assert_eq!(with_xfa(&deep, FORM), Err(Error::Limit("nested elements")));
 }

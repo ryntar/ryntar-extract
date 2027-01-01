@@ -13,10 +13,11 @@ const EOF: u16 = 0x0a;
 const CONTINUE: u16 = 0x3c;
 
 pub fn read(at: &Folder, cx: &Cx, out: &mut Out) -> Result<()> {
-    let book = match at.stream("Workbook")? {
+    let mut book = match at.stream("Workbook")? {
         Some(b) => b,
         None => at.stream("Book")?.unwrap_or_default(),
     };
+    crate::crypt::workbook(&mut book, cx.left)?;
     let mut w = Workbook::globals(&book)?;
     let mut seen = HashSet::new();
     for (name, place) in std::mem::take(&mut w.sheets) {
@@ -206,7 +207,6 @@ impl Workbook {
         while let Some((kind, b)) = all.next() {
             match kind {
                 EOF => break,
-                0x2f => return Err(Error::Encrypted),
                 0x22 => w.from_1904 = u16_at(b, 0) == Some(1),
                 0x42 => w.page = codepage(u16_at(b, 0).unwrap_or(1252)),
                 0x85 => names.push(b),

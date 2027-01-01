@@ -9,6 +9,7 @@
 //! Files are not trusted. Whatever a file says, [`Limits`] hold what is unpacked, how deep things lie in each other and
 //! how much text comes out; a file that goes past them, or is broken, gives an [`Error`].
 
+mod crypt;
 mod date;
 mod detect;
 mod doc;
@@ -30,6 +31,7 @@ mod pptx;
 mod props;
 mod rtf;
 mod text;
+mod xfa;
 mod xls;
 mod xlsx;
 mod xml;
@@ -171,6 +173,14 @@ struct Cx<'a> {
 /// Writes the text to `out`; gives all else but the language.
 fn read(file: &[u8], name: Option<&str>, cx: &Cx, out: &mut out::Out) -> Result<Document> {
     let kind = detect(file, name);
+    if kind == detect::ENCRYPTED_OOXML {
+        let file = crypt::package(file, cx)?;
+        // (nothing but a package is kept this way)
+        return match file.starts_with(b"PK") {
+            true => read(&file, name, cx, out),
+            false => Err(Error::Encrypted),
+        };
+    }
     let mut doc = match kind {
         detect::DOCX | detect::DOCM => docx::read(file, cx, out)?,
         detect::XLSX | detect::XLSM => xlsx::read(file, cx, out)?,
@@ -182,7 +192,6 @@ fn read(file: &[u8], name: Option<&str>, cx: &Cx, out: &mut out::Out) -> Result<
         detect::EPUB => epub::read(file, cx, out)?,
         detect::PDF => pdf::read(file, cx, out)?,
         detect::HTML | detect::XHTML => html::read(file, cx, out)?,
-        detect::ENCRYPTED_OOXML => return Err(Error::Encrypted),
         detect::XML => xml::read(file, cx, out)?,
         detect::JSON => text::read(file, cx, out)?,
         t if t.starts_with("text/") => text::read(file, cx, out)?,
